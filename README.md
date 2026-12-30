@@ -60,13 +60,9 @@ Point(dim=<Dim.XY: ''>, coordinate=(nan, 0.0))
 
 ```
 
-[Conformance to the WKT standard] lists what `true-wkt` accepts and refuses, and where
-it differs from the standard.
-
-## Not supported yet
-
-`true-wkt` reads seven of the ten geometry types that the standard defines. It refuses
-the other three: `TRIANGLE`, `POLYHEDRALSURFACE`, and `TIN`.
+`true-wkt` reads all ten geometry types in Section 7.2.2, including `TRIANGLE`,
+`POLYHEDRALSURFACE`, and `TIN`. [Conformance to the WKT standard] lists which forms
+of each type it reads and where it differs from the standard.
 
 ## License
 

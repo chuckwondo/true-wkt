@@ -32,6 +32,7 @@ from lark import (
 
 from true_wkt.model import (
     ORDINATES,
+    TIN,
     Coordinate,
     Dim,
     Geometry,
@@ -44,7 +45,9 @@ from true_wkt.model import (
     Parsed,
     Point,
     Polygon,
+    PolyhedralSurface,
     SyntaxFault,
+    Triangle,
 )
 from true_wkt.ordinates import BadOrdinate, decimal
 
@@ -259,6 +262,11 @@ class _Build(Transformer[Token, Geometry]):
     ) -> Polygon:
         return Polygon(dim=_dimension(tag, _first(_first(body))), rings=body or ())
 
+    def triangle(
+        self, tag: Dim | None, body: tuple[tuple[Coordinate, ...], ...] | None
+    ) -> Triangle:
+        return Triangle(dim=_dimension(tag, _first(_first(body))), rings=body or ())
+
     def multilinestring(
         self, tag: Dim | None, body: tuple[tuple[Coordinate, ...], ...] | None
     ) -> MultiLineString:
@@ -274,6 +282,24 @@ class _Build(Transformer[Token, Geometry]):
         sample = _first(_first(_first(body)))
 
         return MultiPolygon(dim=_dimension(tag, sample), surfaces=body or ())
+
+    def polyhedralsurface(
+        self,
+        tag: Dim | None,
+        body: tuple[tuple[tuple[Coordinate, ...], ...], ...] | None,
+    ) -> PolyhedralSurface:
+        sample = _first(_first(_first(body)))
+
+        return PolyhedralSurface(dim=_dimension(tag, sample), surfaces=body or ())
+
+    def tin(
+        self,
+        tag: Dim | None,
+        body: tuple[tuple[tuple[Coordinate, ...], ...], ...] | None,
+    ) -> TIN:
+        sample = _first(_first(_first(body)))
+
+        return TIN(dim=_dimension(tag, sample), surfaces=body or ())
 
     def geometrycollection(
         self, tag: Dim | None, body: tuple[Geometry, ...] | None
@@ -400,13 +426,17 @@ def _own_coordinates(geometry: Geometry) -> tuple[Coordinate, ...]:
         case MultiPoint(coordinates=points):
             return tuple(point for point in points if point is not None)
 
-        case Polygon(rings=rings):
+        case Polygon(rings=rings) | Triangle(rings=rings):
             return tuple(c for ring in rings for c in ring)
 
         case MultiLineString(lines=lines):
             return tuple(c for line in lines for c in line)
 
-        case MultiPolygon(surfaces=surfaces):
+        case (
+            MultiPolygon(surfaces=surfaces)
+            | PolyhedralSurface(surfaces=surfaces)
+            | TIN(surfaces=surfaces)
+        ):
             return tuple(c for surface in surfaces for ring in surface for c in ring)
 
         case GeometryCollection():

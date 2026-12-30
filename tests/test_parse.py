@@ -15,6 +15,7 @@ from hypothesis import strategies as st
 
 from true_wkt.model import (
     ORDINATES,
+    TIN,
     Dim,
     Geometry,
     GeometryCollection,
@@ -25,7 +26,9 @@ from true_wkt.model import (
     MultiPolygon,
     Point,
     Polygon,
+    PolyhedralSurface,
     SyntaxFault,
+    Triangle,
 )
 from true_wkt.ordinates import BadOrdinate, decimal, decimal_or_non_finite
 from true_wkt.parse import (
@@ -41,6 +44,34 @@ if TYPE_CHECKING:
 @pytest.mark.parametrize(
     ("wkt", "expected"),
     [
+        (
+            "triangle((0 0, 1 0, 1 1, 0 0))",
+            Triangle(Dim.XY, (((0, 0), (1, 0), (1, 1), (0, 0)),)),
+        ),
+        (
+            "POLYHEDRALSURFACE Z (((0 0 0, 0 0 1, 0 1 1, 0 0 0)))",
+            PolyhedralSurface(
+                Dim.XYZ, ((((0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 0, 0)),),)
+            ),
+        ),
+        (
+            "TIN M (((0 0 0, 0 0 1, 0 1 1, 0 0 0)))",
+            TIN(Dim.XYM, ((((0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 0, 0)),),)),
+        ),
+        (
+            (
+                "GEOMETRYCOLLECTION ZM (TRIANGLE ZM EMPTY, "
+                "POLYHEDRALSURFACE ZM (EMPTY, (EMPTY)), TIN ZM (((1 2 3 4)), EMPTY))"
+            ),
+            GeometryCollection(
+                Dim.XYZM,
+                (
+                    Triangle(Dim.XYZM, ()),
+                    PolyhedralSurface(Dim.XYZM, ((), ((),))),
+                    TIN(Dim.XYZM, ((((1, 2, 3, 4),),), ())),
+                ),
+            ),
+        ),
         ("point m (1 2 3)", Point(Dim.XYM, (1, 2, 3))),
         ("point zm (1e-3 1E+3 3 4)", Point(Dim.XYZM, (0.001, 1000, 3, 4))),
         ("linestring m (1 2 3, 4 5 6)", LineString(Dim.XYM, ((1, 2, 3), (4, 5, 6)))),
@@ -96,6 +127,10 @@ if TYPE_CHECKING:
         ),
     ],
     ids=[
+        "triangle",
+        "polyhedralsurface",
+        "tin",
+        "surfaces-in-collection",
         "point",
         "point-zm-with-exponents",
         "linestring",
@@ -136,6 +171,9 @@ def test_reads_the_whole_geometry(wkt: str, expected: Geometry) -> None:
         ("MULTILINESTRING", MultiLineString, ()),
         ("MULTIPOLYGON", MultiPolygon, ()),
         ("GEOMETRYCOLLECTION", GeometryCollection, ()),
+        ("TRIANGLE", Triangle, ()),
+        ("POLYHEDRALSURFACE", PolyhedralSurface, ()),
+        ("TIN", TIN, ()),
     ],
     ids=[
         "point",
@@ -145,6 +183,9 @@ def test_reads_the_whole_geometry(wkt: str, expected: Geometry) -> None:
         "multilinestring",
         "multipolygon",
         "geometrycollection",
+        "triangle",
+        "polyhedralsurface",
+        "tin",
     ],
 )
 @pytest.mark.parametrize(
@@ -351,6 +392,18 @@ def test_rejects_a_multipoint_that_mixes_forms(wkt: str, expected: SyntaxFault) 
             "every coordinate must carry 2 ordinates for XY; coordinate 1 carries 3.",
         ),
         (
+            "TRIANGLE((1 2, 3 4 5))",
+            "every coordinate must carry 2 ordinates for XY; coordinate 1 carries 3.",
+        ),
+        (
+            "POLYHEDRALSURFACE(((1 2 3)), ((4 5)))",
+            "every coordinate must carry 3 ordinates for XYZ; coordinate 1 carries 2.",
+        ),
+        (
+            "TIN M (EMPTY, ((1 2 3), (4 5)))",
+            "every coordinate must carry 3 ordinates for XYM; coordinate 1 carries 2.",
+        ),
+        (
             "GEOMETRYCOLLECTION Z (POINT M (1 2 3))",
             "every member must share the collection's XYZ; member 0 is XYM.",
         ),
@@ -369,6 +422,9 @@ def test_rejects_a_multipoint_that_mixes_forms(wkt: str, expected: SyntaxFault) 
         "multilinestring-last-line",
         "multipolygon-last-ring",
         "inside-collection-member",
+        "triangle",
+        "polyhedralsurface-last-patch",
+        "tin-last-ring",
         "same-count-different-tags",
         "inside-nested-collection",
     ],
@@ -439,9 +495,20 @@ def test_an_overflowing_literal_becomes_infinity() -> None:
         ("POINT(0", 8),
         ("POINT(123456", 13),
         ("POINT(0 0)junk", 11),
-        ("TRIANGLE(0 0)", 1),
+        ("CIRCLE(0 0)", 1),
+        ("TRIANGLE(0 0)", 10),
+        ("POLYHEDRALSURFACE((1 2))", 20),
+        ("TIN((0 1))", 6),
     ],
-    ids=["unfinished", "unfinished-long-token", "trailing", "unknown-keyword"],
+    ids=[
+        "unfinished",
+        "unfinished-long-token",
+        "trailing",
+        "unknown-keyword",
+        "triangle-missing-ring",
+        "polyhedralsurface-missing-ring",
+        "tin-missing-ring",
+    ],
 )
 def test_locates_a_syntax_fault(wkt: str, column: int) -> None:
     """The column points at the fault, so whoever wrote the text can find it."""
@@ -535,35 +602,6 @@ def test_rejects_a_long_malformed_value_in_linear_time(
     # room for timing noise.
     assert elapsed[1] < elapsed[0] * 40, "rejection is not scaling linearly"
     assert elapsed[1] < 2.0
-
-
-@pytest.mark.parametrize(
-    ("wkt", "expected"),
-    [
-        (
-            "TRIANGLE((0 0, 1 0, 1 1, 0 0))",
-            SyntaxFault(1, "TRIANGLE", "unexpected 'TRIANGLE' here."),
-        ),
-        (
-            "POLYHEDRALSURFACE Z (((0 0 0, 0 0 1, 0 1 1, 0 0 0)))",
-            SyntaxFault(1, "POLYHEDRALSURFACE", "unexpected 'POLYHEDRALSURFACE' here."),
-        ),
-        (
-            "TIN Z (((0 0 0, 0 0 1, 0 1 1, 0 0 0)))",
-            SyntaxFault(1, "TIN", "unexpected 'TIN' here."),
-        ),
-    ],
-    ids=["triangle", "polyhedralsurface", "tin"],
-)
-def test_refuses_the_standard_types_that_it_does_not_read(
-    wkt: str, expected: SyntaxFault
-) -> None:
-    """The parser refuses three types that the standard defines, at their keyword.
-
-    When this fails because the parser reads one of them, remove that type here, and
-    update `README.md`, `docs/conformance.md`, and the docstring of `Geometry`.
-    """
-    assert parse(wkt) == expected
 
 
 def test_refuses_a_comma_as_a_decimal_point() -> None:

@@ -162,6 +162,57 @@ class MultiPolygon:
 
 
 @dataclass(frozen=True)
+class Triangle:
+    """A triangle written with the same rings as a polygon.
+
+    Attributes
+    ----------
+    dim
+        Which ordinates each coordinate contains.
+    rings
+        The boundary rings in order, or an empty tuple for `TRIANGLE EMPTY`.
+        The parser leaves the number of sides and rings to the caller to check.
+    """
+
+    dim: Dim
+    rings: tuple[tuple[Coordinate, ...], ...]
+
+
+@dataclass(frozen=True)
+class PolyhedralSurface:
+    """A surface made of polygonal patches.
+
+    Attributes
+    ----------
+    dim
+        Which ordinates each coordinate contains.
+    surfaces
+        The rings of each patch in order, or an empty tuple for
+        `POLYHEDRALSURFACE EMPTY`. An empty patch occupies its own place as `()`.
+    """
+
+    dim: Dim
+    surfaces: tuple[tuple[tuple[Coordinate, ...], ...], ...]
+
+
+@dataclass(frozen=True)
+class TIN:
+    """A triangulated irregular network.
+
+    Attributes
+    ----------
+    dim
+        Which ordinates each coordinate contains.
+    surfaces
+        The rings of each triangle in order, or an empty tuple for `TIN EMPTY`.
+        The parser leaves it to the caller to check that each patch is a triangle.
+    """
+
+    dim: Dim
+    surfaces: tuple[tuple[tuple[Coordinate, ...], ...], ...]
+
+
+@dataclass(frozen=True)
 class GeometryCollection:
     """A collection of geometries of any type, including further collections.
 
@@ -186,12 +237,13 @@ Geometry: TypeAlias = (
     | MultiLineString
     | MultiPolygon
     | GeometryCollection
+    | Triangle
+    | PolyhedralSurface
+    | TIN
 )
-"""The geometries that the parser reads, seven of the ten that OGC 06-103r4 defines.
+"""The ten geometry types in Section 7.2.2 of OGC 06-103r4.
 
-Section 7.2.2 also defines `TRIANGLE`, `POLYHEDRALSURFACE`, and `TIN`, which the parser
-does not read. Reading one of them adds a type to this union, so a type checker then
-reports each `match` that ends in `assert_never` and does not handle the new type.
+Each keyword has its own type, even when two keywords take the same text.
 """
 
 

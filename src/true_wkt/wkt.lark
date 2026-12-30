@@ -25,15 +25,21 @@
 //   - `->` after a rule's text, e.g., `-> zm`, calls the method with that name.
 
 ?geometry: point | linestring | polygon | multipoint | multilinestring
-         | multipolygon | geometrycollection
+         | multipolygon | geometrycollection | triangle | polyhedralsurface | tin
 
 point:              "POINT"i              [dim] (empty | "(" coord ")")
 linestring:         "LINESTRING"i         [dim] (empty | "(" coords ")")
-polygon:            "POLYGON"i            [dim] (empty | "(" rings ")")
+polygon:            "POLYGON"i            [dim] _polygon_text
 multipoint:         "MULTIPOINT"i         [dim] (empty | "(" points ")")
 multilinestring:    "MULTILINESTRING"i    [dim] (empty | "(" rings ")")
-multipolygon:       "MULTIPOLYGON"i       [dim] (empty | "(" surfaces ")")
+multipolygon:       "MULTIPOLYGON"i       [dim] _polyhedralsurface_text
 geometrycollection: "GEOMETRYCOLLECTION"i [dim] (empty | "(" geometries ")")
+triangle:           "TRIANGLE"i           [dim] _polygon_text
+polyhedralsurface:  "POLYHEDRALSURFACE"i  [dim] _polyhedralsurface_text
+tin:                "TIN"i                [dim] _polyhedralsurface_text
+
+_polygon_text: empty | "(" rings ")"
+_polyhedralsurface_text: empty | "(" surfaces ")"
 
 // The tag says which ordinates each coordinate contains (Sections 7.2.3 to 7.2.5, one
 // for each tag).

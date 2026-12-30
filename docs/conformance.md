@@ -28,8 +28,7 @@ In this document, a *coordinate* is one position, e.g., `1 2` in
 
 ## Geometry types
 
-`<geometry tagged text>` in Section 7.2.2 defines ten types. true-wkt reads seven of
-them:
+`<geometry tagged text>` in Section 7.2.2 defines ten types. true-wkt reads all ten.
 
 | Type | Status |
 | --- | --- |
@@ -40,12 +39,14 @@ them:
 | `MULTILINESTRING` | read |
 | `MULTIPOLYGON` | read |
 | `GEOMETRYCOLLECTION` | read, but deep nesting is a known defect |
-| `TRIANGLE` | **refused** |
-| `POLYHEDRALSURFACE` | **refused** |
-| `TIN` | **refused** |
+| `TRIANGLE` | read |
+| `POLYHEDRALSURFACE` | read |
+| `TIN` | read |
 
 `TRIANGLE` uses `<polygon text>`, and `POLYHEDRALSURFACE` and `TIN` both use
-`<polyhedralsurface text>`, which is a list of `<polygon text>`.
+`<polyhedralsurface text>`, which is a list of `<polygon text>`. Each has its own type
+in the result, so a caller can distinguish a `TIN` from a `POLYHEDRALSURFACE` even
+when both are empty.
 
 ## Text features
 
@@ -237,8 +238,8 @@ delimit words. It reports a bad ordinate as "Invalid number: " followed by the w
 word. So JTS made the same two choices as true-wkt: only delimiters separate ordinates,
 and a fault quotes a bad ordinate whole.
 
-JTS's grammar has the seven types that true-wkt reads, and `LINEARRING`. It does not
-have `TRIANGLE`, `TIN`, or `POLYHEDRALSURFACE`.
+JTS's grammar has seven of these ten types, plus `LINEARRING`. The three it lacks
+are `TRIANGLE`, `TIN`, and `POLYHEDRALSURFACE`.
 
 true-wkt and JTS differ on these texts:
 
@@ -312,6 +313,7 @@ reads the text as it is, and leaves these rules to the caller:
 
 | Rule | What true-wkt does |
 | --- | --- |
+| A triangle has three sides | accepts `TRIANGLE((0 0, 1 0, 1 1, 0 1, 0 0))` |
 | A linear ring is closed: its first and last vertices are equal | accepts `POLYGON((0 0, 1 0, 1 1, 0 1))` |
 | A linear ring has at least four vertices | accepts `POLYGON((0 0, 1 0, 0 0))` |
 | A linestring has at least two vertices | accepts `LINESTRING(0 0)` |
