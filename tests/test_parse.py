@@ -6,7 +6,8 @@ import math
 import re
 import sys
 import time
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Iterable
+from typing import TypeVar, assert_never, get_args
 
 import lark
 import pytest
@@ -16,6 +17,7 @@ from hypothesis import strategies as st
 from true_wkt.model import (
     ORDINATES,
     TIN,
+    Coordinate,
     Dim,
     Geometry,
     GeometryCollection,
@@ -37,8 +39,7 @@ from true_wkt.parse import (
     parse,
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
+_T = TypeVar("_T")
 
 
 @pytest.mark.parametrize(
@@ -308,32 +309,106 @@ def test_empty_multipoint_members() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("tag", "dim"),
-    [
-        ("", Dim.XY),
-        ("", Dim.XYZ),
-        ("", Dim.XYZM),
-        (" Z", Dim.XYZ),
-        (" M", Dim.XYM),
-        (" ZM", Dim.XYZM),
-    ],
-)
+def _wkt(geometry: Geometry) -> str:
+    """Write a geometry as Well-Known Text, with the tag that its `dim` calls for.
+
+    Examples
+    --------
+    >>> _wkt(MultiPolygon(Dim.XYM, (((), ((1.0, 2.0, 3.0),)), ())))
+    'MULTIPOLYGON M ((EMPTY, (1.0 2.0 3.0)), EMPTY)'
+    """
+
+    def text(items: Iterable[str]) -> str:
+        joined = ", ".join(items)
+        return f"({joined})" if joined else "EMPTY"
+
+    def numbers(coordinate: Coordinate) -> str:
+        return " ".join(map(repr, coordinate))
+
+    def point(coordinate: Coordinate | None) -> str:
+        return text(() if coordinate is None else (numbers(coordinate),))
+
+    def line(coordinates: tuple[Coordinate, ...]) -> str:
+        return text(map(numbers, coordinates))
+
+    def polygon(rings: tuple[tuple[Coordinate, ...], ...]) -> str:
+        return text(map(line, rings))
+
+    match geometry:
+        case Point(coordinate=coordinate):
+            body = point(coordinate)
+        case LineString(coordinates=coordinates):
+            body = line(coordinates)
+        case Polygon(rings=rings) | Triangle(rings=rings):
+            body = polygon(rings)
+        case MultiPoint(coordinates=points):
+            body = text(map(point, points))
+        case MultiLineString(lines=lines):
+            body = text(map(line, lines))
+        case (
+            MultiPolygon(surfaces=surfaces)
+            | PolyhedralSurface(surfaces=surfaces)
+            | TIN(surfaces=surfaces)
+        ):
+            body = text(map(polygon, surfaces))
+        case GeometryCollection(geometries=geometries):
+            body = text(map(_wkt, geometries))
+        case _:
+            assert_never(geometry)
+
+    tag = f" {geometry.dim.value}" if geometry.dim.value else ""
+
+    return f"{type(geometry).__name__.upper()}{tag} {body}"
+
+
+@pytest.mark.parametrize("dim", Dim)
 @given(data=st.data())
-def test_multipoint_round_trip(tag: str, dim: Dim, data: st.DataObject) -> None:
-    """Reading a multipoint back preserves the order of its points, even empty ones."""
-    size = ORDINATES[dim]
-    point = st.lists(st.integers(-100, 100), min_size=size, max_size=size).map(tuple)
-    members = tuple(data.draw(st.lists(st.none() | point, min_size=1, max_size=8)))
-    # Without a tag or any coordinates the only recoverable dimension is XY.
-    if not tag and all(p is None for p in members):
-        dim = Dim.XY
-    expected = MultiPoint(dim, members)
-    body = ", ".join(
-        "EMPTY" if p is None else f"({' '.join(map(str, p))})"
-        for p in expected.coordinates
+def test_round_trip(dim: Dim, data: st.DataObject) -> None:
+    """Reading a geometry's text gives the same geometry, whatever is empty in it.
+
+    A parser that drops, moves, or merges an empty member would return a different
+    geometry without a fault.
+    """
+
+    def tuples(items: st.SearchStrategy[_T]) -> st.SearchStrategy[tuple[_T, ...]]:
+        return st.lists(items, max_size=4).map(tuple)
+
+    # Any finite float, so that an ordinate that loses precision also fails the test.
+    ordinate = st.floats(allow_nan=False, allow_infinity=False)
+    coordinate = st.tuples(*[ordinate] * ORDINATES[dim])
+    line = tuples(coordinate)
+    polygon = tuples(line)
+    bodies: dict[type[Geometry], st.SearchStrategy[object]] = {
+        Point: st.none() | coordinate,
+        LineString: line,
+        Polygon: polygon,
+        MultiPoint: tuples(st.none() | coordinate),
+        MultiLineString: tuples(line),
+        MultiPolygon: tuples(polygon),
+        Triangle: polygon,
+        PolyhedralSurface: tuples(polygon),
+        TIN: tuples(polygon),
+    }
+    # Without this, a type missing from `bodies` would go untested unnoticed.
+    assert {*bodies, GeometryCollection} == {*get_args(Geometry)}
+    leaves: list[st.SearchStrategy[Geometry]] = [
+        st.builds(kind, st.just(dim), body) for kind, body in bodies.items()
+    ]
+    geometry = data.draw(
+        st.recursive(
+            st.one_of(leaves),
+            lambda members: st.builds(
+                GeometryCollection, st.just(dim), tuples(members)
+            ),
+            max_leaves=5,
+        )
     )
-    assert parse(f"MULTIPOINT{tag}({body})") == expected
+
+    parsed = parse(_wkt(geometry))
+
+    assert parsed == geometry
+    # `==` treats -0.0 and 0.0 as equal, but their `repr()` differs.
+    assert repr(parsed) == repr(geometry)
 
 
 @pytest.mark.parametrize(
